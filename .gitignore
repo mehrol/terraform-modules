@@ -1,0 +1,16 @@
+# Local .gitignore for Terraform projects
+*.log
+*.tfstate
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terragrunt-cache/
+.idea/
+.vscode/
+tfvars/*.tfvars
+tfvars/*.tfvars.json
