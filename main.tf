@@ -37,29 +37,58 @@
 
 # VPC Module
 
-module "VPC" {
-  source    = "./modules/aws_vpc"
-}
+# module "VPC" {
+#   source    = "./modules/aws_vpc"
+# }
 
 # ALB Module
 
-module "ALB" {
-  source         = "./modules/aws_alb"
-  vpc_id          = module.VPC.vpc_id
-  public_subnets  = module.VPC.public_subnets
-  ecs_tg_port    = var.ecs_tg_port
-}
+# module "ALB" {
+#   source         = "./modules/aws_alb"
+#   vpc_id          = module.VPC.vpc_id
+#   public_subnets  = module.VPC.public_subnets
+# }
 
 
 # ECS EC2 Module
-module "ECS_EC2" {
-  source          = "./modules/aws_ecs_ec2"
-  public_subnets  = module.VPC.public_subnets
-  private_subnets = module.VPC.private_subnets
+# module "ECS_EC2" {
+#   source          = "./modules/aws_ecs_ec2"
+#   public_subnets  = module.VPC.public_subnets
+#   private_subnets = module.VPC.private_subnets
+# }
+
+# ---------------------------------------------------------------------------------------------------
+# Lambda S3, SQS and SES Module
+
+ module "aws_s3_bucket" {
+   source          = "./modules/aws_s3"
+   region          = var.region
+   bucket_name     = var.bucket_name
+   environment     = var.environment
 }
 
 
+module "aws_sqs_queue" {
+  source      = "./modules/aws_sqs"
+  region      = var.region
+  environment = var.environment
+}
 
+module "aws_dynamodb" {
+  source      = "./modules/aws_dynamodb"
+  region      = var.region
+  table_name  = var.environment
+}
+
+module "aws_lambda" {
+  source               = "./modules/aws_lambda_count2_S3_SQS_dynamo_SES"
+  region               = var.region
+  bucket_name          = module.aws_s3_bucket.s3_bucket_name
+  queue_name           = module.aws_sqs_queue.sqs_queue_name
+  table_name           = module.aws_dynamodb.table_name
+}
+
+# -----------------------------------------------------------------------------------------------
 # Backend Configuration
 terraform {
   backend "s3" {}
