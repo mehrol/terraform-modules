@@ -82,8 +82,8 @@ module "ECS_EC2" {
   private_subnets  = module.VPC.private_subnets
   aws_region       = "ap-south-1"
 
-  frontend_image   = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:frontends"
-  backend_image    = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:backends"
+  frontend_image   = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:frontendww"
+  backend_image    = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:backendmm"
 
   backend_log_group   = aws_cloudwatch_log_group.backend.name
   frontend_log_group  = aws_cloudwatch_log_group.frontend.name
