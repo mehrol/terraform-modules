@@ -37,26 +37,13 @@
 # ---------------------------------------------------------------------------------------------------
 # AWS Infrastructure Deployment ECS, VPC, ALB
 
-resource "aws_cloudwatch_log_group" "backend" {
-  name              = "/ecs/backend"
-  retention_in_days = 7
-
-  lifecycle {
-    prevent_destroy = true
-    ignore_changes  = [name]
-  }
+data "aws_cloudwatch_log_group" "backend_existing" {
+  name = "/ecs/backend"
 }
 
-resource "aws_cloudwatch_log_group" "frontend" {
-  name              = "/ecs/frontend"
-  retention_in_days = 7
-
-  lifecycle {
-    prevent_destroy = false
-    ignore_changes  = [name]
-  }
-}
-
+# data "aws_cloudwatch_log_group" "frontend_existing" {
+#   name = "/ecs/frontend"
+# }
 
 
 # VPC Module
@@ -83,10 +70,9 @@ module "ECS_EC2" {
   aws_region       = "ap-south-1"
 
   frontend_image   = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:frontendww"
-  backend_image    = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:backendmm"
+  backend_image    = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:backendms"
 
-  backend_log_group   = aws_cloudwatch_log_group.backend.name
-  frontend_log_group  = aws_cloudwatch_log_group.frontend.name
+  backend_log_group   = data.aws_cloudwatch_log_group.backend_existing.name
 
   # 👇 Plug in existing ALB
   frontend_target_group_arn = module.ALB.target_group_arn

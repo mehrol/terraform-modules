@@ -76,13 +76,6 @@ resource "aws_security_group" "frontend_task" {
     protocol        = "tcp"
     security_groups = [aws_security_group.alb.id]
   }
-  # Keep this if you need direct access, but usually the ALB ingress is enough
-  ingress {
-    from_port   = var.frontend_port
-    to_port     = var.frontend_port
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
   egress {
     from_port   = 0
     to_port     = 0
@@ -109,29 +102,19 @@ resource "aws_security_group" "backend_task" {
 }
 
 ############################
-# ECS CLUSTERS
+# ECS CLUSTERS & NAMESPACE
 ############################
 
-resource "aws_ecs_cluster" "backend" {
-  name = "backend"
-}
+resource "aws_ecs_cluster" "backend"  { name = "backend" }
+resource "aws_ecs_cluster" "frontend" { name = "frontend" }
 
-resource "aws_ecs_cluster" "frontend" {
-  name = "frontend"
-}
-
-############################
-# SERVICE CONNECT NAMESPACE
-############################
-
-# Replaces the old Private DNS Namespace
 resource "aws_service_discovery_http_namespace" "internal" {
   name        = "internal.local"
   description = "Namespace for ECS Service Connect"
 }
 
 ############################
-# LAUNCH TEMPLATES
+# LAUNCH TEMPLATES & ASGs
 ############################
 
 resource "aws_launch_template" "backend" {
@@ -139,12 +122,8 @@ resource "aws_launch_template" "backend" {
   image_id               = data.aws_ami.ecs.id
   instance_type          = "t3.medium"
   vpc_security_group_ids = [aws_security_group.ecs_ec2.id]
-  iam_instance_profile { name = aws_iam_instance_profile.ecs.name }
-  user_data = base64encode(<<EOF
-#!/bin/bash
-echo "ECS_CLUSTER=backend" > /etc/ecs/ecs.config
-EOF
-  )
+  iam_instance_profile   { name = aws_iam_instance_profile.ecs.name }
+  user_data = base64encode("#!/bin/bash\necho \"ECS_CLUSTER=backend\" > /etc/ecs/ecs.config")
 }
 
 resource "aws_launch_template" "frontend" {
@@ -152,17 +131,9 @@ resource "aws_launch_template" "frontend" {
   image_id               = data.aws_ami.ecs.id
   instance_type          = "t3.medium"
   vpc_security_group_ids = [aws_security_group.ecs_ec2.id]
-  iam_instance_profile { name = aws_iam_instance_profile.ecs.name }
-  user_data = base64encode(<<EOF
-#!/bin/bash
-echo "ECS_CLUSTER=frontend" > /etc/ecs/ecs.config
-EOF
-  )
+  iam_instance_profile   { name = aws_iam_instance_profile.ecs.name }
+  user_data = base64encode("#!/bin/bash\necho \"ECS_CLUSTER=frontend\" > /etc/ecs/ecs.config")
 }
-
-############################
-# AUTO SCALING GROUPS
-############################
 
 resource "aws_autoscaling_group" "backend" {
   name_prefix         = "backend-asg-"
@@ -173,11 +144,6 @@ resource "aws_autoscaling_group" "backend" {
   launch_template {
     id      = aws_launch_template.backend.id
     version = "$Latest"
-  }
-  tag {
-    key                 = "Name"
-    value               = "backend-ecs"
-    propagate_at_launch = true
   }
 }
 
@@ -190,11 +156,6 @@ resource "aws_autoscaling_group" "frontend" {
   launch_template {
     id      = aws_launch_template.frontend.id
     version = "$Latest"
-  }
-  tag {
-    key                 = "Name"
-    value               = "frontend-ecs"
-    propagate_at_launch = true
   }
 }
 
@@ -235,7 +196,7 @@ resource "aws_ecs_cluster_capacity_providers" "frontend" {
 }
 
 ############################
-# TASK DEFINITIONS (UPDATED)
+# TASK DEFINITIONS
 ############################
 
 resource "aws_ecs_task_definition" "backend" {
@@ -250,12 +211,19 @@ resource "aws_ecs_task_definition" "backend" {
     name  = "backend"
     image = var.backend_image
     portMappings = [{ 
-      # NAME IS REQUIRED FOR SERVICE CONNECT
       name          = "backend-port" 
       containerPort = var.backend_port 
       hostPort      = var.backend_port
       protocol      = "tcp"
     }]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        "awslogs-group"         = var.backend_log_group
+        "awslogs-region"        = var.aws_region
+        "awslogs-stream-prefix" = "backend"
+      }
+    }
   }])
 }
 
@@ -276,11 +244,19 @@ resource "aws_ecs_task_definition" "frontend" {
       hostPort      = var.frontend_port
       protocol      = "tcp"
     }]
+    # logConfiguration = {
+    #   logDriver = "awslogs"
+    #   options = {
+    #     "awslogs-group"         = var.frontend_log_group
+    #     "awslogs-region"        = var.aws_region
+    #     "awslogs-stream-prefix" = "frontend"
+    #   }
+    # }
   }])
 }
 
 ############################
-# ECS SERVICES (SERVICE CONNECT)
+# ECS SERVICES
 ############################
 
 resource "aws_ecs_service" "backend" {
@@ -288,6 +264,7 @@ resource "aws_ecs_service" "backend" {
   cluster         = aws_ecs_cluster.backend.id
   task_definition = aws_ecs_task_definition.backend.arn
   desired_count   = 1
+  wait_for_steady_state = true
 
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
@@ -303,20 +280,18 @@ resource "aws_ecs_service" "backend" {
     security_groups = [aws_security_group.backend_task.id]
   }
 
-  # --- SERVICE CONNECT BACKEND CONFIG ---
   service_connect_configuration {
     enabled   = true
     namespace = aws_service_discovery_http_namespace.internal.arn
     service {
-      port_name      = "backend-port" # Matches name in backend task def
-      discovery_name = "backend"      # Internal discovery name
+      port_name      = "backend-port"
+      discovery_name = "backend"
       client_alias {
         port     = var.backend_port
-        dns_name = "backend.internal.local" # Use this in NGINX config
+        dns_name = "backend.internal.local"
       }
     }
   }
-
   depends_on = [aws_autoscaling_group.backend]
 }
 
@@ -325,6 +300,7 @@ resource "aws_ecs_service" "frontend" {
   cluster         = aws_ecs_cluster.frontend.id
   task_definition = aws_ecs_task_definition.frontend.arn
   desired_count   = 1
+  depends_on      = [aws_ecs_service.backend, aws_autoscaling_group.frontend]
 
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
@@ -340,11 +316,9 @@ resource "aws_ecs_service" "frontend" {
     security_groups = [aws_security_group.frontend_task.id]
   }
 
-  # --- SERVICE CONNECT FRONTEND CONFIG ---
   service_connect_configuration {
     enabled   = true
     namespace = aws_service_discovery_http_namespace.internal.arn
-    # Frontend only needs to be a client to talk to the backend namespace
   }
 
   load_balancer {
@@ -352,9 +326,4 @@ resource "aws_ecs_service" "frontend" {
     container_name   = "frontend"
     container_port   = var.frontend_port
   }
-
-  depends_on = [
-    aws_autoscaling_group.frontend,
-    var.alb_listener_arn
-  ]
 }

@@ -9,10 +9,6 @@ variable "aws_region" {}
 variable "frontend_target_group_arn" {}
 variable "alb_listener_arn" {}
 
-variable "frontend_log_group" {
-  type = string
-}
+# variable "frontend_log_group" {}
 
-variable "backend_log_group" {
-  type = string
-}
+variable "backend_log_group" {}
