@@ -105,8 +105,7 @@ resource "aws_security_group" "backend_task" {
 # ECS CLUSTERS & NAMESPACE
 ############################
 
-resource "aws_ecs_cluster" "backend"  { name = "backend" }
-resource "aws_ecs_cluster" "frontend" { name = "frontend" }
+resource "aws_ecs_cluster" "clarity"  { name = "clarity" }
 
 resource "aws_service_discovery_http_namespace" "internal" {
   name        = "internal.local"
@@ -123,7 +122,7 @@ resource "aws_launch_template" "backend" {
   instance_type          = "t3.medium"
   vpc_security_group_ids = [aws_security_group.ecs_ec2.id]
   iam_instance_profile   { name = aws_iam_instance_profile.ecs.name }
-  user_data = base64encode("#!/bin/bash\necho \"ECS_CLUSTER=backend\" > /etc/ecs/ecs.config")
+  user_data = base64encode("#!/bin/bash\necho \"ECS_CLUSTER=clarity\" > /etc/ecs/ecs.config")
 }
 
 resource "aws_launch_template" "frontend" {
@@ -132,7 +131,7 @@ resource "aws_launch_template" "frontend" {
   instance_type          = "t3.medium"
   vpc_security_group_ids = [aws_security_group.ecs_ec2.id]
   iam_instance_profile   { name = aws_iam_instance_profile.ecs.name }
-  user_data = base64encode("#!/bin/bash\necho \"ECS_CLUSTER=frontend\" > /etc/ecs/ecs.config")
+  user_data = base64encode("#!/bin/bash\necho \"ECS_CLUSTER=clarity\" > /etc/ecs/ecs.config")
 }
 
 resource "aws_autoscaling_group" "backend" {
@@ -152,7 +151,7 @@ resource "aws_autoscaling_group" "frontend" {
   min_size            = 0
   max_size            = 2
   desired_capacity    = 1
-  vpc_zone_identifier = var.public_subnets
+  vpc_zone_identifier = var.private_subnets
   launch_template {
     id      = aws_launch_template.frontend.id
     version = "$Latest"
@@ -163,8 +162,8 @@ resource "aws_autoscaling_group" "frontend" {
 # CAPACITY PROVIDERS
 ############################
 
-resource "aws_ecs_capacity_provider" "backend_cp" {
-  name = "backend-cp"
+resource "aws_ecs_capacity_provider" "clarity_cp" {
+  name = "clarity-cp"
   auto_scaling_group_provider {
     auto_scaling_group_arn = aws_autoscaling_group.backend.arn
     managed_scaling {
@@ -174,26 +173,26 @@ resource "aws_ecs_capacity_provider" "backend_cp" {
   }
 }
 
-resource "aws_ecs_capacity_provider" "frontend_cp" {
-  name = "frontend-cp"
-  auto_scaling_group_provider {
-    auto_scaling_group_arn = aws_autoscaling_group.frontend.arn
-    managed_scaling {
-      status          = "ENABLED"
-      target_capacity = 100
-    }
-  }
+# resource "aws_ecs_capacity_provider" "frontend_cp" {
+#   name = "frontend-cp"
+#   auto_scaling_group_provider {
+#     auto_scaling_group_arn = aws_autoscaling_group.frontend.arn
+#     managed_scaling {
+#       status          = "ENABLED"
+#       target_capacity = 100
+#     }
+#   }
+# }
+
+resource "aws_ecs_cluster_capacity_providers" "clarity" {
+  cluster_name       = aws_ecs_cluster.clarity.name
+  capacity_providers = [aws_ecs_capacity_provider.clarity_cp.name]
 }
 
-resource "aws_ecs_cluster_capacity_providers" "backend" {
-  cluster_name       = aws_ecs_cluster.backend.name
-  capacity_providers = [aws_ecs_capacity_provider.backend_cp.name]
-}
-
-resource "aws_ecs_cluster_capacity_providers" "frontend" {
-  cluster_name       = aws_ecs_cluster.frontend.name
-  capacity_providers = [aws_ecs_capacity_provider.frontend_cp.name]
-}
+# resource "aws_ecs_cluster_capacity_providers" "frontend" {
+#   cluster_name       = aws_ecs_cluster.clarity.name
+#   capacity_providers = [aws_ecs_capacity_provider.frontend_cp.name]
+# }
 
 ############################
 # TASK DEFINITIONS
@@ -219,7 +218,7 @@ resource "aws_ecs_task_definition" "backend" {
     logConfiguration = {
       logDriver = "awslogs"
       options = {
-        "awslogs-group"         = var.backend_log_group
+        "awslogs-group"         = "/ecs/backend"
         "awslogs-region"        = var.aws_region
         "awslogs-stream-prefix" = "backend"
       }
@@ -244,14 +243,14 @@ resource "aws_ecs_task_definition" "frontend" {
       hostPort      = var.frontend_port
       protocol      = "tcp"
     }]
-    # logConfiguration = {
-    #   logDriver = "awslogs"
-    #   options = {
-    #     "awslogs-group"         = var.frontend_log_group
-    #     "awslogs-region"        = var.aws_region
-    #     "awslogs-stream-prefix" = "frontend"
-    #   }
-    # }
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        "awslogs-group"         = "/ecs/frontend"
+        "awslogs-region"        = var.aws_region
+        "awslogs-stream-prefix" = "frontend"
+      }
+    }
   }])
 }
 
@@ -261,7 +260,7 @@ resource "aws_ecs_task_definition" "frontend" {
 
 resource "aws_ecs_service" "backend" {
   name            = "backend-service"
-  cluster         = aws_ecs_cluster.backend.id
+  cluster         = aws_ecs_cluster.clarity.id
   task_definition = aws_ecs_task_definition.backend.arn
   desired_count   = 1
   wait_for_steady_state = true
@@ -271,7 +270,7 @@ resource "aws_ecs_service" "backend" {
   force_new_deployment               = true
 
   capacity_provider_strategy {
-    capacity_provider = aws_ecs_capacity_provider.backend_cp.name
+    capacity_provider = aws_ecs_capacity_provider.clarity_cp.name
     weight = 1
   }
 
@@ -297,7 +296,7 @@ resource "aws_ecs_service" "backend" {
 
 resource "aws_ecs_service" "frontend" {
   name            = "frontend-service"
-  cluster         = aws_ecs_cluster.frontend.id
+  cluster         = aws_ecs_cluster.clarity.id
   task_definition = aws_ecs_task_definition.frontend.arn
   desired_count   = 1
   depends_on      = [aws_ecs_service.backend, aws_autoscaling_group.frontend]
@@ -307,12 +306,12 @@ resource "aws_ecs_service" "frontend" {
   force_new_deployment               = true
 
   capacity_provider_strategy {
-    capacity_provider = aws_ecs_capacity_provider.frontend_cp.name
+    capacity_provider = aws_ecs_capacity_provider.clarity_cp.name
     weight = 1
   }
 
   network_configuration {
-    subnets         = var.public_subnets
+    subnets         = var.private_subnets
     security_groups = [aws_security_group.frontend_task.id]
   }
 

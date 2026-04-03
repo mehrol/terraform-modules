@@ -37,9 +37,9 @@
 # ---------------------------------------------------------------------------------------------------
 # AWS Infrastructure Deployment ECS, VPC, ALB
 
-data "aws_cloudwatch_log_group" "backend_existing" {
-  name = "/ecs/backend"
-}
+# data "aws_cloudwatch_log_group" "backend_existing" {
+#   name = "/ecs/backend"
+# }
 
 # data "aws_cloudwatch_log_group" "frontend_existing" {
 #   name = "/ecs/frontend"
@@ -69,10 +69,8 @@ module "ECS_EC2" {
   private_subnets  = module.VPC.private_subnets
   aws_region       = "ap-south-1"
 
-  frontend_image   = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:frontendww"
-  backend_image    = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/nginx/test1:backendms"
-
-  backend_log_group   = data.aws_cloudwatch_log_group.backend_existing.name
+  frontend_image   = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/clarity:frontend6"
+  backend_image    = "315237947124.dkr.ecr.ap-south-1.amazonaws.com/clarity:backend1"
 
   # 👇 Plug in existing ALB
   frontend_target_group_arn = module.ALB.target_group_arn

@@ -14,8 +14,7 @@
 
 
 
-bucket         = "backendconfig-amazn-bucket"
+bucket         = "placeholder-bucket"        # your MinIO bucket
 key            = "dev/terraform.tfstate"
 region         = "ap-south-1"
 encrypt        = true
-
